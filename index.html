@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flashlight Horror: Ghost Hunt</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #050505; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            width: 100vw;
+        }
+        #game-wrapper {
+            width: 800px;
+            height: 600px;
+            position: relative;
+            background: #000;
+            box-shadow: 0 0 100px rgba(0,0,0,0.8);
+            border: 4px solid #111;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #canvas3d-container {
+            width: 800px;
+            height: 400px;
+            position: relative;
+            background: #000;
+        }
+        #bottom-panel {
+            width: 800px;
+            height: 200px;
+            background: #0a0a0c;
+            border-top: 2px solid #222;
+            display: flex;
+            padding: 10px;
+            gap: 20px;
+            align-items: center;
+        }
+        #canvas2d-outer {
+            width: 180px;
+            height: 180px;
+            border: 2px solid #334155;
+            background: #020617;
+            position: relative;
+            flex-shrink: 0;
+        }
+        canvas#canvas2d {
+            width: 100%;
+            height: 100%;
+        }
+        #ui-overlay {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            height: 100%;
+            color: #ccc;
+        }
+        .battery-bar-bg {
+            width: 200px;
+            height: 20px;
+            background: #111;
+            border: 1px solid #444;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        #battery-fill {
+            height: 100%;
+            background: #22c55e;
+            width: 100%;
+            transition: width 0.1s linear;
+        }
+        .label {
+            font-size: 10px;
+            font-weight: bold;
+            color: #64748b;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+        /* Screens */
+        .screen-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 50;
+            color: white;
+            text-align: center;
+            backdrop-filter: blur(4px);
+        }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+    <!-- 3D Viewport -->
+    <div id="canvas3d-container">
+        <canvas id="canvas3d"></canvas>
+        <div class="absolute top-4 left-4 bg-indigo-900/80 text-white text-[10px] px-2 py-1 rounded font-bold uppercase tracking-widest">FPS View</div>
+        
+        <!-- Title Screen -->
+        <div id="title-screen" class="screen-overlay">
+            <h1 class="text-4xl font-black mb-4 tracking-tighter text-indigo-500">GHOST HUNT</h1>
+            <div class="bg-white/10 p-6 rounded-lg border border-white/20 mb-6 max-w-md">
+                <p class="text-sm mb-4 leading-relaxed">
+                    暗い遺跡を探索し、出口（緑の光）を目指してください。<br>
+                    お化けは懐中電灯で照らさないと姿が見えません。
+                </p>
+                <div class="grid grid-cols-2 gap-4 text-xs">
+                    <div class="text-left"><span class="text-yellow-400 font-bold">A / D</span>: 移動</div>
+                    <div class="text-left"><span class="text-yellow-400 font-bold">SPACE</span>: ジャンプ</div>
+                    <div class="text-left"><span class="text-yellow-400 font-bold">Lキー</span>: ライト ON/OFF</div>
+                    <div class="text-left"><span class="text-yellow-400 font-bold">MOUSE</span>: 視点操作</div>
+                </div>
+            </div>
+            <button id="start-btn" class="bg-indigo-600 hover:bg-indigo-500 text-white px-8 py-3 rounded-full font-bold transition-all transform hover:scale-105">
+                探索を開始する
+            </button>
+        </div>
+
+        <!-- Game Over / Won Screen -->
+        <div id="message-screen" class="screen-overlay hidden">
+            <h2 id="end-title" class="text-5xl font-black mb-2 italic">GAME OVER</h2>
+            <p id="end-desc" class="text-gray-400 mb-8">お化けに魂を吸い取られた...</p>
+            <div class="animate-pulse text-indigo-400 font-bold tracking-widest text-sm">
+                PRESS <span class="bg-indigo-500 text-black px-2 py-0.5 rounded mx-1">R</span> TO RESTART
+            </div>
+        </div>
+    </div>
+
+    <!-- 2D Viewport and UI -->
+    <div id="bottom-panel">
+        <div id="canvas2d-outer">
+            <canvas id="canvas2d" width="300" height="300"></canvas>
+            <div class="absolute -top-6 left-0 label">Side Monitor</div>
+        </div>
+
+        <div id="ui-overlay">
+            <div class="flex justify-between items-start">
+                <div>
+                    <div class="label text-yellow-500/80">Mission Status</div>
+                    <div id="msg" class="text-sm text-white font-medium">🔦 巨大な遺跡を探索して出口を探せ</div>
+                </div>
+                <div class="text-right">
+                    <div class="label">Control Hints</div>
+                    <div class="text-[10px] text-gray-500">L: Light | R: Reset</div>
+                </div>
+            </div>
+
+            <div class="flex items-end justify-between pb-2">
+                <div>
+                    <div class="label">Flashlight Energy</div>
+                    <div class="battery-bar-bg">
+                        <div id="battery-fill"></div>
+                    </div>
+                    <div id="battery-text" class="text-[10px] font-mono mt-1 text-gray-400">100%</div>
+                </div>
+                <div id="status-tag" class="bg-green-600 text-white px-4 py-1 rounded font-bold text-xs hidden animate-bounce">
+                    GOAL REACHED
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- Config & Assets ---
+    const WORLD_WIDTH = 80;  
+    const WORLD_HEIGHT = 16; 
+    const GRAVITY = 0.015;
+    const JUMP_FORCE = 0.35; 
+    const SPEED = 0.14;      
+    const VIEW_SIZE = 8.0; // サイドモニターに表示するマス目の数 (6.0から8.0へ変更)
+    const BATTERY_MAX = 100;
+    const BATTERY_DRAIN_SPEED = 2.5; 
+    const BATTERY_RECOVERY = 50;
+
+    const flashlightImg = new Image();
+    flashlightImg.src = "https://raw.githubusercontent.com/hw25a092/game_materials/main/bousai_kaichudentou.png";
+    const ghostImg = new Image();
+    ghostImg.src = "https://raw.githubusercontent.com/hw25a092/game_materials/main/halloween_mark_obake.png";
+
+    const mapData = [
+        "11111111111111111111111111111111111111111111111111111111111111111111111111111111",
+        "10000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "10000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "10000000000000000000000000000000000000000000000000000000000000000000000000000001",
+        "10000000000000000000000000111110000000000000000000000000000011100000000000000001",
+        "10000000000000000000000000000000000000000000001111000000000000000000001111100001",
+        "10000000000001111100000000000000000000000000000000000000000000000000000000000001",
+        "10000001110000000000000000000000000000011111000000000000111111111111100000000001",
+        "10000000000000000000001111111000000000000000000000011100000000000000000000000001",
+        "10000000000000000000000000000000111100000000000000000000000000000000000000000001",
+        "10000011111100000000000000000000000000011111000000000000000000000111100000000041",
+        "10000000000000000111000000000000000000000000000000011100000000000000000011111111",
+        "11100000000000000000000000011110000001100000000000000000000000000000000000000001",
+        "10000000001111000000000000000000000000000000000111000000111111000000000000000001",
+        "10000001100000000000111100000000000000000000111100000000000000000011110000000001",
+        "11111111111111111111111111100000000001111111111111111111111111111111111111111111"
+    ];
+    const map = mapData.map(row => row.split('').map(Number)).reverse();
+
+    // --- State ---
+    const getInitialState = () => ({
+        player: { x: 3, y: 2, vx: 0, vy: 0, yaw: 0, pitch: 0, width: 0.4, height: 0.8, grounded: false },
+        flashlight: { on: false, battery: BATTERY_MAX },
+        batteries: [
+            { x: 15, y: 8, collected: false },
+            { x: 45, y: 10, collected: false },
+            { x: 65, y: 5, collected: false },
+            { x: 30, y: 14, collected: false }
+        ],
+        enemies: [
+            { centerX: 18, centerY: 3, radius: 2, alive: true, phase: 0, speed: 0.02, x: 18, y: 3, opacity: 0 },
+            { centerX: 35, centerY: 11, radius: 3, alive: true, phase: 1, speed: 0.015, x: 35, y: 11, opacity: 0 },
+            { centerX: 55, centerY: 6, radius: 2, alive: true, phase: 2, speed: 0.03, x: 55, y: 6, opacity: 0 },
+            { centerX: 72, centerY: 10, radius: 2.5, alive: true, phase: 3, speed: 0.025, x: 72, y: 10, opacity: 0 },
+            { centerX: 25, centerY: 13, radius: 1.5, alive: true, phase: 4, speed: 0.04, x: 25, y: 13, opacity: 0 }
+        ],
+        mode: 'title', // 'title', 'playing', 'gameover', 'won'
+        lastTime: Date.now()
+    });
+
+    let state = getInitialState();
+
+    // --- 2D Renderer ---
+    const canvas2d = document.getElementById('canvas2d');
+    const ctx2d = canvas2d.getContext('2d');
+
+    function draw2d() {
+        const size = 300;
+        const cellSize = size / VIEW_SIZE;
+        const cameraX = state.player.x * cellSize - size / 2;
+        const cameraY = (WORLD_HEIGHT - (state.player.y + state.player.height/2)) * cellSize - size / 2;
+
+        ctx2d.clearRect(0, 0, size, size);
+        ctx2d.save();
+        ctx2d.translate(-cameraX, -cameraY);
+
+        ctx2d.fillStyle = '#0f172a';
+        ctx2d.fillRect(0, 0, WORLD_WIDTH * cellSize, WORLD_HEIGHT * cellSize);
+
+        for (let r = 0; r < WORLD_HEIGHT; r++) {
+            for (let c = 0; c < WORLD_WIDTH; c++) {
+                const drawY = (WORLD_HEIGHT - 1 - r) * cellSize;
+                if (map[r][c] === 1) {
+                    ctx2d.fillStyle = '#334155';
+                    ctx2d.fillRect(c * cellSize, drawY, cellSize, cellSize);
+                } else if (map[r][c] === 4) {
+                    ctx2d.fillStyle = '#22c55e';
+                    ctx2d.fillRect(c * cellSize, drawY, cellSize, cellSize);
+                }
+            }
+        }
+
+        state.batteries.forEach(b => {
+            if (!b.collected) {
+                ctx2d.fillStyle = '#facc15';
+                ctx2d.fillRect(b.x * cellSize - 4, (WORLD_HEIGHT - b.y) * cellSize - 4, 8, 8);
+            }
+        });
+
+        state.enemies.forEach(e => {
+            if (e.alive) {
+                ctx2d.save();
+                ctx2d.globalAlpha = (state.flashlight.on && state.flashlight.battery > 0) ? e.opacity : 0; 
+                if (ghostImg.complete) {
+                    const gSize = cellSize * 0.8;
+                    ctx2d.drawImage(ghostImg, e.x * cellSize - gSize/2, (WORLD_HEIGHT - e.y) * cellSize - gSize/2, gSize, gSize);
+                }
+                ctx2d.restore();
+            }
+        });
+
+        const px = state.player.x * cellSize;
+        const py = (WORLD_HEIGHT - state.player.y) * cellSize;
+        ctx2d.fillStyle = '#ef4444';
+        ctx2d.fillRect(px - (state.player.width * cellSize)/2, py - (state.player.height * cellSize), state.player.width * cellSize, state.player.height * cellSize);
+
+        ctx2d.save();
+        ctx2d.translate(px, py - (state.player.height * cellSize * 0.75));
+        ctx2d.rotate(-state.player.yaw); 
+        const scaleX = Math.cos(state.player.pitch);
+        ctx2d.scale(Math.abs(scaleX), 1);
+        if (flashlightImg.complete) {
+            const fSize = cellSize * 0.8;
+            ctx2d.drawImage(flashlightImg, -fSize * 0.1, -fSize/2, fSize, fSize);
+        }
+        ctx2d.restore();
+        ctx2d.restore();
+    }
+
+    // --- 3D Renderer ---
+    let scene, camera, renderer, spotlight, batteryMeshes = [], enemyMeshes = [];
+
+    function init3d() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x000000);
+        scene.fog = new THREE.Fog(0x000000, 1, 18);
+
+        camera = new THREE.PerspectiveCamera(75, 800 / 400, 0.1, 50);
+        scene.add(camera);
+
+        renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('canvas3d'), antialias: true });
+        renderer.setSize(800, 400);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.02));
+
+        spotlight = new THREE.SpotLight(0xffffff, 25); 
+        spotlight.angle = Math.PI / 7;
+        spotlight.penumbra = 0.6;
+        spotlight.decay = 1.1;
+        spotlight.distance = 28; 
+        scene.add(spotlight);
+
+        const targetObject = new THREE.Object3D();
+        targetObject.position.set(0, 0, -1); 
+        camera.add(targetObject);
+        spotlight.target = targetObject;
+
+        const wallGeo = new THREE.BoxGeometry(1, 1, 1);
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 1.0 });
+        const goalMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1 });
+
+        for (let r = 0; r < WORLD_HEIGHT; r++) {
+            for (let c = 0; c < WORLD_WIDTH; c++) {
+                if (map[r][c] === 1) {
+                    const block = new THREE.Mesh(wallGeo, wallMat);
+                    block.position.set(c + 0.5, r + 0.5, 0.5); 
+                    scene.add(block);
+                } else if (map[r][c] === 4) {
+                    const goal = new THREE.Mesh(wallGeo, goalMat);
+                    goal.position.set(c + 0.5, r + 0.5, 0.5);
+                    scene.add(goal);
+                }
+            }
+        }
+
+        const battGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.3, 8);
+        const battMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xfacc15, emissiveIntensity: 1.5 });
+        state.batteries.forEach(b => {
+            const mesh = new THREE.Mesh(battGeo, battMat);
+            mesh.position.set(b.x, b.y, 0.5);
+            scene.add(mesh);
+            batteryMeshes.push(mesh);
+        });
+
+        const enemyGeo = new THREE.SphereGeometry(0.35, 12, 12);
+        state.enemies.forEach(e => {
+            const enemyMat = new THREE.MeshStandardMaterial({ 
+                color: 0x6366f1, 
+                emissive: 0x4338ca, 
+                emissiveIntensity: 0.6,
+                transparent: true, 
+                opacity: 0.0 
+            });
+            const mesh = new THREE.Mesh(enemyGeo, enemyMat);
+            mesh.position.set(e.x, e.y, 0.5);
+            scene.add(mesh);
+            enemyMeshes.push(mesh);
+        });
+    }
+
+    function update3d() {
+        const camPos = new THREE.Vector3(state.player.x, state.player.y + state.player.height * 0.8, 0.5);
+        camera.position.copy(camPos);
+        camera.rotation.order = 'YXZ'; 
+        camera.rotation.y = -state.player.yaw; 
+        camera.rotation.x = state.player.pitch;
+
+        const isLightOn = state.flashlight.on && state.flashlight.battery > 0;
+        spotlight.position.copy(camPos);
+        spotlight.visible = isLightOn;
+
+        batteryMeshes.forEach((mesh, i) => {
+            mesh.visible = !state.batteries[i].collected;
+            mesh.rotation.y += 0.05;
+        });
+
+        enemyMeshes.forEach((mesh, i) => {
+            const e = state.enemies[i];
+            mesh.visible = e.alive;
+            if (e.alive) {
+                if (state.mode === 'playing') {
+                    e.phase += e.speed;
+                    e.x = e.centerX + Math.cos(e.phase) * e.radius;
+                    e.y = e.centerY + Math.sin(e.phase * 0.7) * e.radius;
+                }
+                mesh.position.set(e.x, e.y, 0.5);
+                
+                if (isLightOn) {
+                    const dist = camPos.distanceTo(mesh.position);
+                    const toEnemy = mesh.position.clone().sub(camPos).normalize();
+                    const viewDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                    const dot = viewDir.dot(toEnemy);
+                    if (dot > 0.82 && dist < spotlight.distance) {
+                        e.opacity = Math.min(e.opacity + 0.1, 0.8);
+                    } else {
+                        e.opacity = Math.max(e.opacity - 0.04, 0.0); 
+                    }
+                } else {
+                    e.opacity = 0.0;
+                }
+                mesh.material.opacity = e.opacity;
+            }
+        });
+
+        renderer.render(scene, camera);
+    }
+
+    // --- Gameplay Logic ---
+    const keys = {};
+    window.addEventListener('keydown', e => {
+        keys[e.code] = true;
+        
+        // リスタート (Rキー)
+        if (e.code === 'KeyR' && (state.mode === 'gameover' || state.mode === 'won')) {
+            restartGame();
+            return;
+        }
+
+        if (e.code === 'KeyL' && state.mode === 'playing') {
+            if (state.flashlight.battery > 0) {
+                state.flashlight.on = !state.flashlight.on;
+                document.getElementById('msg').innerText = state.flashlight.on ? "🔋 ライト点灯中..." : "🔦 周囲に気をつけろ";
+            }
+        }
+    });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+    
+    window.addEventListener('mousemove', e => {
+        if (document.pointerLockElement && state.mode === 'playing') {
+            state.player.yaw += e.movementX * 0.003;
+            state.player.pitch -= e.movementY * 0.003;
+            state.player.pitch = Math.max(-1.4, Math.min(1.4, state.player.pitch));
+        }
+    });
+    
+    document.getElementById('start-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        startGame();
+    });
+
+    function startGame() {
+        state.mode = 'playing';
+        document.getElementById('title-screen').classList.add('hidden');
+        document.getElementById('message-screen').classList.add('hidden');
+        document.body.requestPointerLock().catch(() => {});
+    }
+
+    function restartGame() {
+        // 全状態リセット
+        const newState = getInitialState();
+        Object.assign(state, newState);
+        
+        // UIリセット
+        document.getElementById('title-screen').classList.remove('hidden');
+        document.getElementById('message-screen').classList.add('hidden');
+        document.getElementById('status-tag').classList.add('hidden');
+        document.getElementById('msg').innerText = "🔦 巨大な遺跡を探索して出口を探せ";
+        
+        // 3D内オブジェクト位置同期
+        batteryMeshes.forEach((m, i) => m.position.set(state.batteries[i].x, state.batteries[i].y, 0.5));
+    }
+
+    function isSolid(x, y) {
+        const gx = Math.floor(x);
+        const gy = Math.floor(y);
+        if (gx < 0 || gx >= WORLD_WIDTH || gy < 0 || gy >= WORLD_HEIGHT) return true;
+        return map[gy][gx] === 1;
+    }
+
+    function endGame(won) {
+        state.mode = won ? 'won' : 'gameover';
+        document.exitPointerLock();
+        
+        const screen = document.getElementById('message-screen');
+        const title = document.getElementById('end-title');
+        const desc = document.getElementById('end-desc');
+        
+        screen.classList.remove('hidden');
+        if (won) {
+            title.innerText = "MISSION CLEAR";
+            title.className = "text-5xl font-black mb-2 italic text-green-500";
+            desc.innerText = "あなたは無事に遺跡から脱出した！";
+            document.getElementById('status-tag').classList.remove('hidden');
+        } else {
+            title.innerText = "GAME OVER";
+            title.className = "text-5xl font-black mb-2 italic text-red-600";
+            desc.innerText = "闇の中で何かに捕まったようだ...";
+        }
+    }
+
+    function updateGame() {
+        if (state.mode !== 'playing') return;
+
+        const now = Date.now();
+        const dt = Math.min((now - state.lastTime) / 1000, 0.1);
+        state.lastTime = now;
+
+        if (state.flashlight.on) {
+            state.flashlight.battery -= BATTERY_DRAIN_SPEED * dt;
+            if (state.flashlight.battery <= 0) {
+                state.flashlight.battery = 0;
+                state.flashlight.on = false;
+                document.getElementById('msg').innerText = "💀 バッテリーが切れた！";
+            }
+        }
+
+        document.getElementById('battery-fill').style.width = `${state.flashlight.battery}%`;
+        document.getElementById('battery-text').innerText = `${Math.ceil(state.flashlight.battery)}%`;
+
+        state.player.vx = 0;
+        if (keys['KeyA'] || keys['ArrowLeft']) state.player.vx = -SPEED;
+        if (keys['KeyD'] || keys['ArrowRight']) state.player.vx = SPEED;
+        
+        if ((keys['Space'] || keys['KeyW'] || keys['ArrowUp']) && state.player.grounded) {
+            state.player.vy = JUMP_FORCE;
+            state.player.grounded = false;
+        }
+
+        state.player.vy -= GRAVITY;
+        state.player.x += state.player.vx;
+        const hw = state.player.width / 2;
+        
+        // Collisions X
+        if (state.player.vx > 0) {
+            if (isSolid(state.player.x + hw, state.player.y + 0.1) || isSolid(state.player.x + hw, state.player.y + state.player.height - 0.1)) {
+                state.player.x = Math.floor(state.player.x + hw) - hw - 0.001;
+            }
+        } else if (state.player.vx < 0) {
+            if (isSolid(state.player.x - hw, state.player.y + 0.1) || isSolid(state.player.x - hw, state.player.y + state.player.height - 0.1)) {
+                state.player.x = Math.floor(state.player.x - hw) + 1 + hw + 0.001;
+            }
+        }
+
+        // Collisions Y
+        state.player.y += state.player.vy;
+        state.player.grounded = false;
+        if (state.player.vy > 0) {
+            if (isSolid(state.player.x - hw + 0.05, state.player.y + state.player.height) || isSolid(state.player.x + hw - 0.05, state.player.y + state.player.height)) {
+                state.player.y = Math.floor(state.player.y + state.player.height) - state.player.height - 0.001;
+                state.player.vy = 0;
+            }
+        } else {
+            if (isSolid(state.player.x - hw + 0.05, state.player.y) || isSolid(state.player.x + hw - 0.05, state.player.y)) {
+                state.player.y = Math.floor(state.player.y) + 1;
+                state.player.vy = 0;
+                state.player.grounded = true;
+            }
+        }
+
+        // Fall death
+        if (state.player.y < -5) {
+            endGame(false);
+        }
+
+        // Battery items
+        state.batteries.forEach(b => {
+            if (!b.collected) {
+                const dx = state.player.x - b.x;
+                const dy = (state.player.y + 0.5) - b.y;
+                if (Math.sqrt(dx*dx + dy*dy) < 0.7) {
+                    b.collected = true;
+                    state.flashlight.battery = Math.min(BATTERY_MAX, state.flashlight.battery + BATTERY_RECOVERY);
+                    document.getElementById('msg').innerText = "🔋 バッテリー補充完了！";
+                }
+            }
+        });
+
+        // Ghost collision
+        state.enemies.forEach(e => {
+            if (e.alive) {
+                const dx = state.player.x - e.x;
+                const dy = (state.player.y + 0.4) - e.y;
+                if (Math.sqrt(dx*dx + dy*dy) < 0.7) {
+                    endGame(false);
+                }
+            }
+        });
+
+        // Goal
+        const gx = Math.floor(state.player.x);
+        const gy = Math.floor(state.player.y + 0.1);
+        if (map[gy] && map[gy][gx] === 4) {
+            endGame(true);
+        }
+    }
+
+    function gameLoop() {
+        updateGame();
+        draw2d();
+        update3d();
+        requestAnimationFrame(gameLoop);
+    }
+
+    window.onload = () => {
+        init3d();
+        gameLoop();
+    };
+</script>
+
+</body>
+</html>
